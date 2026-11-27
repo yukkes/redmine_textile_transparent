@@ -3,22 +3,28 @@
 # Detects whether a text was written in Textile markup.
 #
 # Strong signals (a single match is enough):
-#   h1. headings, bq. / bc. / p. blocks, "link":url, !image!,
-#   |_. table headers, %{style}span%, <notextile>, fn1.
+#   h1. headings, bq. / bc. / p. blocks, "link":url, !image.png!,
+#   |_. table headers, %{style}span%, <notextile>, fn1.,
+#   "# item" lines in a row (numbered list)
 #
 # Weak signals (ambiguous with Markdown, require >= 2 hits):
-#   *bold*, _em_, -del-, +ins+, ^sup^, ~sub~
+#   *bold*, _em_, -del-, +ins+, ^sup^, ~sub~, @code@
 module TextileTransparent
   module TextileSniffer
+    # Image file names and URLs that a Textile !image! may contain.
+    IMAGE_SOURCE = '(?:https?://[^\s!]+|[^\s!]+\.(?:png|jpe?g|gif|bmp|svg|webp|tiff?))'
+
     STRONG_PATTERNS = [
       /^[ \t]*h[1-6]\.\s/,                             # h1. Heading
       /^[ \t]*(?:bq|bc|p)\.\s/,                        # bq. bc. p.
       %r{"[^"\n]+":(?:https?|ftp|mailto)://},          # "text":http://...
       %r{"[^"\n]+":/},                                 # "text":/local/path
-      /(?<![!\w])!(?!\[)[^\s!][^!\n]*!(?!\w)/,         # !image.png! (not ![alt](url))
+      # !image.png!, !{width:600px}image.png!, !>https://...! (not ![alt](url), "a != b", "Thanks!Bye!")
+      /(?<![!\w])!(?:\{[^}\n]*\}|\([^)\n]*\)|[<>=])*#{IMAGE_SOURCE}(?:\([^)\n]*\))?!(?!\w)/io,
       /^\|[_.<>=~^{\\][^|\n]*\|/,                      # |_. header | cell with attrs
       /(?<!\w)%\{[^}\n]+\}[^%\n]*%(?!\w)/,             # %{style}text%
-      /^fn\d+\.\s/                                     # fn1. footnote
+      /^fn\d+\.\s/,                                    # fn1. footnote
+      /^#+[ \t]+\S[^\n]*\n#+[ \t]+\S/                  # "# item" twice in a row (Markdown headings rarely are)
     ].freeze
 
     WEAK_PATTERNS = [
@@ -30,6 +36,10 @@ module TextileTransparent
       /(?<![~\w])~[^~\s][^~\n]*~(?![~\w])/             # ~sub~ (not ~~strike~~)
     ].freeze
 
+    # @code@ is a weak signal of its own. Its content is not scanned for the
+    # other signals. Not an e-mail address or "@user" mention.
+    CODE_PATTERN = /(?<![\w@])@[^@\s][^@\n]*@(?!\w)/.freeze
+
     # Regions that must not be scanned for markup signals.
     # <notextile> itself IS a strong textile signal, so it is handled
     # separately before stripping.
@@ -37,8 +47,7 @@ module TextileTransparent
       /^[ \t]*(```|~~~).*?^[ \t]*\1/m,                 # markdown fenced code
       %r{<pre[^>]*>.*?</pre>}mi,                       # textile/html <pre>
       %r{<code[^>]*>.*?</code>}mi,                     # inline code block
-      /`[^`\n]+`/,                                     # markdown inline code
-      /@"[^"\n]+"/m                                    # textile @code@
+      /`[^`\n]+`/                                      # markdown inline code
     ].freeze
 
     NOTEXTILE_RE = /<notextile>/i.freeze
@@ -52,10 +61,12 @@ module TextileTransparent
         return true if NOTEXTILE_RE.match?(raw)
 
         body = strip_ignored_regions(raw.gsub(%r{<notextile>.*?</notextile>}mi, ' '))
+        code = CODE_PATTERN.match?(body)
+        body = body.gsub(CODE_PATTERN, ' ')
 
         return true if STRONG_PATTERNS.any? { |re| body =~ re }
 
-        WEAK_PATTERNS.count { |re| body =~ re } >= 2
+        WEAK_PATTERNS.count { |re| body =~ re } + (code ? 1 : 0) >= 2
       end
 
       # Format name that should render the text under the hybrid formatter.

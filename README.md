@@ -32,10 +32,16 @@ Textile syntax detected? →  Redmine's built-in Textile formatter
          otherwise       →  Redmine's built-in common_mark formatter
 ```
 
-Detection uses a Textile-syntax sniffer (`h1.`, `"text":url`, `!image!`,
-`|_.`, `%{style}%`, `<notextile>`, weak signals `*bold*`, `_em_`, `-del-`,
-`+ins+`, `^sup^`, `~sub~`). `{{macro}}`, `#123`, `r123` are common to both
-formats and never used for detection.
+Detection uses a Textile-syntax sniffer (`h1.`, `"text":url`, `!image.png!`,
+`|_.`, `%{style}%`, `<notextile>`, two or more `# item` lines in a row, weak
+signals `*bold*`, `_em_`, `-del-`, `+ins+`, `^sup^`, `~sub~`, `@code@`; two
+different weak signals are needed). `!...!` counts only when it holds an image
+file name or URL, so `a != b` or `Thanks!Bye!` stay Markdown. Code (fenced
+blocks, `<pre>`, `<code>`, inline code) is not scanned. `{{macro}}`, `#123`,
+`r123` are common to both formats and never used for detection.
+
+The format is decided per text, so adding Markdown to an existing Textile
+text keeps the whole text rendered as Textile.
 
 ## Install
 
